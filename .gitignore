@@ -7,3 +7,8 @@ tools/
 .env
 .env.local
 *.tsbuildinfo
+# Local only (Claude Code / Next.js dev files)
+app-src/.claude/
+app-src/CLAUDE.md
+app-src/AGENTS.md
+app-src/data/
