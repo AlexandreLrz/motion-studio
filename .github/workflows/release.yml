@@ -32,7 +32,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
-        with: { node-version: 24 }   # npm 11, same as the lockfile
+        with: { node-version: 24 }
+      - name: Same npm as the one that wrote package-lock.json
+        run: npm install -g npm@11.6.2 && npm -v
       - name: Install (build machine)
         working-directory: app-src
         run: npm ci --no-audit --no-fund
