@@ -58,7 +58,7 @@ jobs:
       matrix:
         include:
           - { target: mac-intel, runner: macos-15-intel }
-          - { target: mac-arm, runner: macos-14 }
+          - { target: mac-arm, runner: macos-15 }
           - { target: windows, runner: windows-latest }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
