@@ -1,0 +1,97 @@
+# Bump "version" in app-src/package.json and push: GitHub builds the 3 versions, tests each one
+# on a real machine (Mac Intel, Mac Apple Silicon, Windows) and publishes the release only if all pass.
+name: Build, test & release
+on:
+  push:
+    branches: [main]
+    paths: [app-src/package.json]
+  workflow_dispatch:
+
+concurrency: release
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      exists: ${{ steps.v.outputs.exists }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          V=$(node -p "require('./app-src/package.json').version")
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          if gh release view "v$V" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "exists=true" >> "$GITHUB_OUTPUT"; echo "v$V already released: nothing to do"; else echo "exists=false" >> "$GITHUB_OUTPUT"; fi
+
+  build:
+    needs: version
+    if: needs.version.outputs.exists == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Install (build machine)
+        working-directory: app-src
+        run: npm ci --no-audit --no-fund
+      - name: Build mac-intel (+ Next.js UI)
+        run: INSTALL_ALL=1 ./build.sh mac-intel
+      - name: Build mac-arm
+        run: INSTALL_ALL=1 SKIP_NEXT_BUILD=1 ./build.sh mac-arm
+      - name: Build windows
+        run: INSTALL_ALL=1 SKIP_NEXT_BUILD=1 ./build.sh windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mcpb
+          path: dist/*.mcpb
+          retention-days: 7
+          compression-level: 0
+
+  test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: mac-intel, runner: macos-15-intel }
+          - { target: mac-arm, runner: macos-14 }
+          - { target: windows, runner: windows-latest }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: smoke-test.mjs, sparse-checkout-cone-mode: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v4
+        with: { name: mcpb, path: dist }
+      - name: Extract
+        shell: bash
+        run: mkdir ext && cd ext && unzip -q ../dist/motion-studio-${{ matrix.target }}.mcpb
+      - name: Smoke test on ${{ matrix.target }}
+        shell: bash
+        run: node smoke-test.mjs ext
+
+  release:
+    needs: [version, test]
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: mcpb, path: dist }
+      - name: Publish v${{ needs.version.outputs.version }}
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release create "v${{ needs.version.outputs.version }}" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "Motion Studio ${{ needs.version.outputs.version }}" \
+            --notes "Pick the file for your computer:
+          - **motion-studio-mac-arm.mcpb**: Mac with Apple Silicon (M1, M2, M3, M4, M5…)
+          - **motion-studio-mac-intel.mcpb**: Mac with an Intel processor
+          - **motion-studio-windows.mcpb**: Windows 10 / 11, 64-bit
+
+          Double-click the file: Claude Desktop opens and installs the extension. Then type \"Open Motion Studio\" in Claude Desktop.
+
+          Tested automatically on Mac Intel, Mac Apple Silicon and Windows before release." \
+            dist/*.mcpb

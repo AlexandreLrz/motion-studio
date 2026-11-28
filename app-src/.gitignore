@@ -1,0 +1,10 @@
+node_modules
+.next
+data/jobs/*
+styles/**/.cache
+.env
+.elevenlabs_key
+next-env.d.ts
+*.tsbuildinfo
+bin/
+.llmgateway_key
